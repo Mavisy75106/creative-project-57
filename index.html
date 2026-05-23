@@ -1,0 +1,844 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Agent Workflow Orchestrator</title>
+<style>
+:root {
+  --bg: #0a0e17;
+  --panel: #111827;
+  --panel-border: #1e293b;
+  --text: #e2e8f0;
+  --text-dim: #64748b;
+  --planner: #f59e0b;
+  --coder: #3b82f6;
+  --reviewer: #a855f7;
+  --deployer: #10b981;
+  --danger: #ef4444;
+  --success: #22c55e;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace;
+  overflow: hidden;
+  height: 100vh;
+}
+canvas#bg { position: fixed; top: 0; left: 0; z-index: 0; }
+
+#app {
+  position: relative;
+  z-index: 1;
+  height: 100vh;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  padding: 12px;
+  gap: 12px;
+}
+
+/* Header */
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  border-radius: 12px;
+}
+header h1 {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  background: linear-gradient(135deg, var(--planner), var(--coder), var(--reviewer));
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.stats {
+  display: flex;
+  gap: 16px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+.stat span { color: var(--text); font-weight: 600; }
+
+/* Main: Agents + Pipeline */
+main {
+  display: grid;
+  grid-template-columns: 280px 1fr 280px;
+  gap: 12px;
+  min-height: 0;
+}
+
+/* Agent panels */
+.agent-panel {
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.agent-panel .agent-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--panel-border);
+}
+.agent-dot {
+  width: 10px; height: 10px;
+  border-radius: 50%;
+  animation: pulse 2s ease-in-out infinite;
+}
+.agent-name { font-size: 13px; font-weight: 700; }
+.agent-status {
+  margin-left: auto;
+  font-size: 10px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: rgba(16,185,129,0.15);
+  color: var(--success);
+}
+.agent-panel.thinking .agent-status {
+  background: rgba(245,158,11,0.15);
+  color: var(--planner);
+}
+
+.agent-thought {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
+}
+.thought-line {
+  font-size: 10px;
+  line-height: 1.6;
+  color: var(--text-dim);
+  padding: 2px 0;
+  animation: fadeIn 0.3s ease;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.thought-line .highlight {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.agent-metric {
+  font-size: 10px;
+  color: var(--text-dim);
+  display: flex;
+  justify-content: space-between;
+  padding: 4px 0;
+}
+.metric-value { color: var(--text); }
+
+/* Pipeline area */
+.pipeline-area {
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  border-radius: 12px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: hidden;
+}
+
+.pipeline-stages {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.stage {
+  flex: 1;
+  height: 32px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  position: relative;
+  cursor: pointer;
+  transition: all 0.3s ease;
+}
+.stage::after {
+  content: '';
+  position: absolute;
+  right: -4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 8px;
+  height: 8px;
+  border-top: 2px solid var(--text-dim);
+  border-right: 2px solid var(--text-dim);
+  transform: translateY(-50%) rotate(45deg);
+}
+.stage:last-child::after { display: none; }
+.stage.plan { background: rgba(245,158,11,0.2); color: var(--planner); border: 1px solid rgba(245,158,11,0.3); }
+.stage.code { background: rgba(59,130,246,0.2); color: var(--coder); border: 1px solid rgba(59,130,246,0.3); }
+.stage.review { background: rgba(168,85,247,0.2); color: var(--reviewer); border: 1px solid rgba(168,85,247,0.3); }
+.stage.deploy { background: rgba(16,185,129,0.2); color: var(--deployer); border: 1px solid rgba(16,185,129,0.3); }
+
+.task-kanban {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.task-card {
+  background: rgba(255,255,255,0.03);
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  position: relative;
+  overflow: hidden;
+  animation: cardIn 0.4s ease;
+  transition: all 0.3s ease;
+}
+.task-card.active {
+  border-color: rgba(59,130,246,0.5);
+  box-shadow: 0 0 20px rgba(59,130,246,0.1);
+}
+.task-card .task-title {
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 6px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.task-card .task-stage {
+  font-size: 9px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+.task-progress {
+  height: 3px;
+  background: rgba(255,255,255,0.05);
+  border-radius: 2px;
+  overflow: hidden;
+  margin-top: 6px;
+}
+.task-progress-bar {
+  height: 100%;
+  border-radius: 2px;
+  transition: width 0.5s ease;
+  background: linear-gradient(90deg, var(--planner), var(--coder));
+}
+.task-tokens {
+  font-size: 9px;
+  color: var(--text-dim);
+  margin-top: 4px;
+  display: flex;
+  justify-content: space-between;
+}
+
+/* Flow particles canvas container */
+#flow-canvas-wrap {
+  position: absolute;
+  top: 0; left: 0; right: 0; bottom: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* Right panel: Orchestration log */
+.orch-log {
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+}
+.orch-log h3 {
+  font-size: 12px;
+  font-weight: 700;
+  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.log-entries {
+  flex: 1;
+  overflow-y: auto;
+  font-size: 10px;
+  line-height: 1.8;
+}
+.log-entry {
+  padding: 3px 6px;
+  border-radius: 4px;
+  animation: logIn 0.3s ease;
+}
+.log-entry.agent-log { background: rgba(59,130,246,0.08); }
+.log-entry.system-log { background: rgba(245,158,11,0.08); }
+.log-entry.error-log { background: rgba(239,68,68,0.08); color: var(--danger); }
+.log-entry.success-log { background: rgba(16,185,129,0.08); color: var(--success); }
+.log-time { color: var(--text-dim); }
+.log-agent { font-weight: 600; }
+
+/* Footer */
+footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 16px;
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  border-radius: 12px;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+.controls {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.btn {
+  padding: 6px 14px;
+  border: 1px solid var(--panel-border);
+  border-radius: 6px;
+  background: rgba(255,255,255,0.05);
+  color: var(--text);
+  font-size: 11px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: all 0.2s ease;
+}
+.btn:hover { background: rgba(255,255,255,0.1); }
+.btn.primary {
+  background: rgba(59,130,246,0.2);
+  border-color: rgba(59,130,246,0.4);
+  color: var(--coder);
+}
+.btn.primary:hover { background: rgba(59,130,246,0.3); }
+
+.speed-control {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.speed-control input[type="range"] {
+  width: 80px;
+  accent-color: var(--coder);
+}
+
+/* Animations */
+@keyframes pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.5; transform: scale(0.8); }
+}
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateX(-10px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes cardIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes logIn {
+  from { opacity: 0; transform: translateX(10px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+/* Scrollbar */
+::-webkit-scrollbar { width: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--panel-border); border-radius: 2px; }
+
+/* Responsive */
+@media (max-width: 1024px) {
+  main { grid-template-columns: 1fr; grid-template-rows: auto 1fr auto; }
+  .agent-panel { display: none; }
+  .agent-panel.mobile-show { display: flex; }
+}
+</style>
+</head>
+<body>
+<canvas id="bg"></canvas>
+
+<div id="app">
+  <header>
+    <h1>⚡ AI AGENT WORKFLOW ORCHESTRATOR</h1>
+    <div class="stats">
+      <div class="stat">Tasks: <span id="stat-tasks">0</span></div>
+      <div class="stat">Tokens: <span id="stat-tokens">0</span></div>
+      <div class="stat">Latency: <span id="stat-latency">0</span>ms</div>
+      <div class="stat">Speed: <span id="stat-speed">1.0</span>x</div>
+    </div>
+  </header>
+
+  <main>
+    <!-- Left: Agent panels -->
+    <div style="display:flex; flex-direction:column; gap:12px;">
+      <div class="agent-panel" id="agent-planner">
+        <div class="agent-header">
+          <div class="agent-dot" style="background:var(--planner)"></div>
+          <div class="agent-name">PLANNER</div>
+          <div class="agent-status">IDLE</div>
+        </div>
+        <div class="agent-thought" id="thoughts-planner"></div>
+        <div class="agent-metric"><span>Tasks completed</span><span class="metric-value" id="metric-planner-done">0</span></div>
+        <div class="agent-metric"><span>Avg. planning time</span><span class="metric-value" id="metric-planner-time">—</span></div>
+      </div>
+      <div class="agent-panel" id="agent-coder">
+        <div class="agent-header">
+          <div class="agent-dot" style="background:var(--coder)"></div>
+          <div class="agent-name">CODER</div>
+          <div class="agent-status">IDLE</div>
+        </div>
+        <div class="agent-thought" id="thoughts-coder"></div>
+        <div class="agent-metric"><span>Tasks completed</span><span class="metric-value" id="metric-coder-done">0</span></div>
+        <div class="agent-metric"><span>Lines of code</span><span class="metric-value" id="metric-coder-loc">0</span></div>
+      </div>
+      <div class="agent-panel" id="agent-reviewer">
+        <div class="agent-header">
+          <div class="agent-dot" style="background:var(--reviewer)"></div>
+          <div class="agent-name">REVIEWER</div>
+          <div class="agent-status">IDLE</div>
+        </div>
+        <div class="agent-thought" id="thoughts-reviewer"></div>
+        <div class="agent-metric"><span>Issues found</span><span class="metric-value" id="metric-reviewer-issues">0</span></div>
+        <div class="agent-metric"><span>Quality score</span><span class="metric-value" id="metric-reviewer-qscore">—</span></div>
+      </div>
+    </div>
+
+    <!-- Center: Pipeline -->
+    <div class="pipeline-area">
+      <div class="pipeline-stages">
+        <div class="stage plan">📋 Plan</div>
+        <div class="stage code">💻 Code</div>
+        <div class="stage review">🔍 Review</div>
+        <div class="stage deploy">🚀 Deploy</div>
+      </div>
+      <div class="task-kanban" id="task-kanban"></div>
+    </div>
+
+    <!-- Right: Orchestration log -->
+    <div class="orch-log">
+      <h3>📡 Orchestration Log</h3>
+      <div class="log-entries" id="log-entries"></div>
+    </div>
+  </main>
+
+  <footer>
+    <div class="controls">
+      <button class="btn primary" onclick="addRandomTask()">+ New Task</button>
+      <button class="btn" onclick="addMultipleTasks()">+ Add Queue (5)</button>
+      <button class="btn" onclick="triggerBurst()">⚡ Burst Mode</button>
+    </div>
+    <div class="speed-control">
+      <span>Speed</span>
+      <input type="range" min="0.5" max="5" step="0.5" value="1" id="speed-slider" oninput="updateSpeed(this.value)">
+      <span id="speed-label">1.0x</span>
+    </div>
+  </footer>
+</div>
+
+<script>
+// ===== Background particle system =====
+const bgCanvas = document.getElementById('bg');
+const bgCtx = bgCanvas.getContext('2d');
+let W, H;
+
+function resize() {
+  W = bgCanvas.width = window.innerWidth;
+  H = bgCanvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resize);
+resize();
+
+// Grid dots background
+const gridSize = 40;
+const dots = [];
+for (let x = 0; x < W; x += gridSize) {
+  for (let y = 0; y < H; y += gridSize) {
+    dots.push({ x, y, phase: Math.random() * Math.PI * 2 });
+  }
+}
+
+let simTime = 0;
+function drawBg() {
+  bgCtx.fillStyle = '#0a0e17';
+  bgCtx.fillRect(0, 0, W, H);
+  
+  // Draw subtle grid
+  bgCtx.strokeStyle = 'rgba(30,41,59,0.3)';
+  bgCtx.lineWidth = 0.5;
+  for (let x = 0; x < W; x += gridSize) {
+    bgCtx.beginPath();
+    bgCtx.moveTo(x, 0);
+    bgCtx.lineTo(x, H);
+    bgCtx.stroke();
+  }
+  for (let y = 0; y < H; y += gridSize) {
+    bgCtx.beginPath();
+    bgCtx.moveTo(0, y);
+    bgCtx.lineTo(W, y);
+    bgCtx.stroke();
+  }
+  
+  // Animated dots on intersections
+  dots.forEach(d => {
+    const brightness = 15 + Math.sin(simTime * 0.5 + d.phase) * 10;
+    bgCtx.fillStyle = `rgba(100,116,139,${brightness/255})`;
+    bgCtx.beginPath();
+    bgCtx.arc(d.x, d.y, 1.5, 0, Math.PI * 2);
+    bgCtx.fill();
+  });
+  
+  simTime += 0.016;
+  requestAnimationFrame(drawBg);
+}
+drawBg();
+
+// ===== State =====
+let speed = 1.0;
+let taskCounter = 0;
+let totalTokens = 0;
+let activeTasks = [];
+const agents = ['planner', 'coder', 'reviewer', 'deployer'];
+const agentColors = { planner: '#f59e0b', coder: '#3b82f6', reviewer: '#a855f7', deployer: '#10b981' };
+
+// ===== Task data =====
+const taskTemplates = [
+  { title: 'Implement OAuth2 login flow', type: 'auth' },
+  { title: 'Add WebSocket real-time sync', type: 'feature' },
+  { title: 'Fix memory leak in data cache', type: 'bug' },
+  { title: 'Refactor payment module to clean architecture', type: 'refactor' },
+  { title: 'Build analytics dashboard charts', type: 'feature' },
+  { title: 'Add rate limiting middleware', type: 'security' },
+  { title: 'Create onboarding wizard UI', type: 'feature' },
+  { title: 'Optimize database query performance', type: 'perf' },
+  { title: 'Implement search autocomplete', type: 'feature' },
+  { title: 'Add dark mode theme system', type: 'feature' },
+  { title: 'Build CI/CD pipeline config', type: 'infra' },
+  { title: 'Add unit test coverage for auth', type: 'test' },
+  { title: 'Migrate from REST to GraphQL', type: 'refactor' },
+  { title: 'Implement email notification service', type: 'feature' },
+  { title: 'Add JWT token refresh flow', type: 'auth' },
+  { title: 'Build admin panel dashboard', type: 'feature' },
+  { title: 'Add file upload with S3 integration', type: 'feature' },
+  { title: 'Implement RBAC permission system', type: 'security' },
+  { title: 'Create responsive landing page', type: 'feature' },
+  { title: 'Add Redis caching layer', type: 'perf' },
+];
+
+const plannerThoughts = [
+  'Analyzing requirements...', 'Breaking into subtasks...', 'Estimating complexity: <span class="highlight">moderate</span>',
+  'Dependencies: auth-service, user-store', 'Suggested approach: <span class="highlight">microservice pattern</span>',
+  'Risk assessment: <span class="highlight">low</span> - well-contained scope', 'Parallel execution possible with 3 subtasks',
+  'Planning token budget: <span class="highlight">~2.4K tokens</span> for full spec', 'Architecture decision: use <span class="highlight">event-driven</span> pattern',
+  'MVP scope defined. Phase 2: <span class="highlight">analytics extension</span>',
+];
+
+const coderThoughts = [
+  'Generating module scaffold...', 'Writing <span class="highlight">handler</span> function...',
+  'Adding error boundaries...', 'Implementing <span class="highlight">async</span> flow',
+  'Adding type definitions...', 'Writing <span class="highlight">validation</span> logic...',
+  'Adding <span class="highlight">logging</span> middleware...', 'Generating <span class="highlight">test</span> stubs...',
+  'Building <span class="highlight">API</span> endpoint...', 'Refining <span class="highlight">state management</span>...',
+];
+
+const reviewerThoughts = [
+  'Checking <span class="highlight">type safety</span>...', 'Reviewing <span class="highlight">edge cases</span>...',
+  'Finding: missing error handler on line <span class="highlight">42</span>', 'Reviewing <span class="highlight">performance</span> implications...',
+  'Suggestion: use <span class="highlight">memoization</span> here', 'Checking <span class="highlight">security</span> headers...',
+  'Finding: potential <span class="highlight">race condition</span> in concurrent access', 'Validating <span class="highlight">API contract</span>...',
+  'Score: <span class="highlight">92/100</span> — minor improvements suggested', 'Checking <span class="highlight">accessibility</span> compliance...',
+];
+
+const deployerThoughts = [
+  'Building container image...', 'Running <span class="highlight">smoke tests</span>...',
+  'Deploying to <span class="highlight">staging</span> environment...', 'Health check: <span class="highlight">passing</span>',
+  'Running <span class="highlight">integration tests</span>...', 'Promoting to <span class="highlight">production</span>...',
+  'Canary deployment: <span class="highlight">10% traffic</span>...', 'Rolling out to <span class="highlight">100%</span>...',
+  'Deployment <span class="highlight">complete</span> — all green!', 'Running <span class="highlight">monitoring</span> dashboards...',
+];
+
+// ===== Task class =====
+function createTask() {
+  const tmpl = taskTemplates[Math.floor(Math.random() * taskTemplates.length)];
+  taskCounter++;
+  const task = {
+    id: taskCounter,
+    title: tmpl.title,
+    type: tmpl.type,
+    stage: 'plan', // plan -> code -> review -> deploy
+    progress: 0,
+    speed: 0, // tokens per stage
+    tokens: Math.floor(800 + Math.random() * 2200),
+    agent: null,
+    thoughtQueue: [],
+    done: false,
+  };
+  return task;
+}
+
+function addRandomTask() {
+  const task = createTask();
+  activeTasks.push(task);
+  assignAgent(task, 'planner');
+  addLog('system', `Task #${task.id} created: "${task.title}"`);
+  addLog('planner', `📋 Planning task #${task.id}`);
+  updateStats();
+  renderTask(task);
+}
+
+function addMultipleTasks() {
+  for (let i = 0; i < 5; i++) {
+    setTimeout(() => addRandomTask(), i * 200);
+  }
+}
+
+function triggerBurst() {
+  for (let i = 0; i < 10; i++) {
+    setTimeout(() => addRandomTask(), i * 100);
+  }
+  addLog('system', '⚡ Burst mode: 10 tasks queued');
+}
+
+// ===== Agent assignment =====
+const stageToAgent = { plan: 'planner', code: 'coder', review: 'reviewer', deploy: 'deployer' };
+
+function assignAgent(task, agent) {
+  task.agent = agent;
+  task.thoughtQueue = generateThoughts(agent);
+  updateAgentStatus(agent, 'ACTIVE');
+}
+
+function generateThoughts(agent) {
+  const thoughts = {
+    planner: plannerThoughts,
+    coder: coderThoughts,
+    reviewer: reviewerThoughts,
+    deployer: deployerThoughts,
+  };
+  return [...thoughts[agent]].sort(() => Math.random() - 0.5);
+}
+
+function updateAgentStatus(agent, status) {
+  const panel = document.getElementById(`agent-${agent}`);
+  const statusEl = panel.querySelector('.agent-status');
+  if (status === 'ACTIVE') {
+    panel.classList.add('thinking');
+    statusEl.textContent = 'ACTIVE';
+    statusEl.style.background = 'rgba(245,158,11,0.15)';
+    statusEl.style.color = 'var(--planner)';
+  } else {
+    panel.classList.remove('thinking');
+    statusEl.textContent = 'IDLE';
+    statusEl.style.background = 'rgba(16,185,129,0.15)';
+    statusEl.style.color = 'var(--success)';
+  }
+}
+
+// ===== Orchestration log =====
+function addLog(type, message) {
+  const log = document.getElementById('log-entries');
+  const entry = document.createElement('div');
+  entry.className = `log-entry ${type}-log`;
+  const time = new Date().toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  entry.innerHTML = `<span class="log-time">[${time}]</span> <span class="log-agent">[${type.toUpperCase()}]</span> ${message}`;
+  log.prepend(entry);
+  // Keep only last 50 entries
+  while (log.children.length > 50) {
+    log.removeChild(log.lastChild);
+  }
+}
+
+// ===== Render task cards =====
+function renderTask(task) {
+  const kanban = document.getElementById('task-kanban');
+  const card = document.createElement('div');
+  card.className = 'task-card';
+  card.id = `task-${task.id}`;
+  const stageColors = { plan: 'var(--planner)', code: 'var(--coder)', review: 'var(--reviewer)', deploy: 'var(--deployer)' };
+  const stageIcons = { plan: '📋', code: '💻', review: '🔍', deploy: '🚀' };
+  card.innerHTML = `
+    <div class="task-title">
+      <span>#${task.id}</span>
+      <span>${task.title}</span>
+    </div>
+    <div style="display:flex;gap:4px;align-items:center;">
+      <span class="task-stage" style="background:${stageColors[task.stage]}22;color:${stageColors[task.stage]};border:1px solid ${stageColors[task.stage]}44;">
+        ${stageIcons[task.stage]} ${task.stage}
+      </span>
+      <span style="font-size:9px;color:var(--text-dim);">${task.type}</span>
+    </div>
+    <div class="task-progress"><div class="task-progress-bar" id="progress-${task.id}" style="width:0%"></div></div>
+    <div class="task-tokens"><span>🔥 ${task.tokens} tokens</span><span>${task.progress}%</span></div>
+  `;
+  kanban.prepend(card);
+}
+
+function updateTaskCard(task) {
+  const card = document.getElementById(`task-${task.id}`);
+  if (!card) return;
+  const stageColors = { plan: 'var(--planner)', code: 'var(--coder)', review: 'var(--reviewer)', deploy: 'var(--deployer)' };
+  const stageIcons = { plan: '📋', code: '💻', review: '🔍', deploy: '🚀' };
+  const stageEl = card.querySelector('.task-stage');
+  stageEl.style.background = `${stageColors[task.stage]}22`;
+  stageEl.style.color = stageColors[task.stage];
+  stageEl.style.borderColor = `${stageColors[task.stage]}44`;
+  stageEl.innerHTML = `${stageIcons[task.stage]} ${task.stage}`;
+  const progBar = card.querySelector('.task-progress-bar');
+  progBar.style.width = `${task.progress}%`;
+  progBar.style.background = `linear-gradient(90deg, ${stageColors.plan}, ${stageColors[task.stage]})`;
+  const tokensEl = card.querySelector('.task-tokens');
+  tokensEl.innerHTML = `<span>🔥 ${task.tokens} tokens</span><span>${task.progress}%</span>`;
+}
+
+// ===== Speed control =====
+function updateSpeed(val) {
+  speed = parseFloat(val);
+  document.getElementById('speed-label').textContent = `${speed.toFixed(1)}x`;
+  document.getElementById('stat-speed').textContent = speed.toFixed(1);
+}
+
+// ===== Stats =====
+function updateStats() {
+  document.getElementById('stat-tasks').textContent = activeTasks.length;
+  document.getElementById('stat-tokens').textContent = totalTokens.toLocaleString();
+  const latency = Math.floor(50 + Math.random() * 200 / speed);
+  document.getElementById('stat-latency').textContent = latency;
+}
+
+// ===== Agent thought cycling =====
+const agentThoughtEls = {
+  planner: document.getElementById('thoughts-planner'),
+  coder: document.getElementById('thoughts-coder'),
+  reviewer: document.getElementById('thoughts-reviewer'),
+  deployer: document.getElementById('thoughts-deployer'),
+};
+
+function cycleAgentThoughts(agent, thought) {
+  const el = agentThoughtEls[agent];
+  if (!el) return;
+  const line = document.createElement('div');
+  line.className = 'thought-line';
+  line.innerHTML = `> ${thought.replace('<span class="highlight">', '<span class="highlight">').replace('</span>', '</span>')}`;
+  el.prepend(line);
+  // Keep only last 10 thoughts
+  while (el.children.length > 10) {
+    el.removeChild(el.lastChild);
+  }
+}
+
+// ===== Task lifecycle simulation =====
+const stageProgress = { plan: 33, code: 66, review: 90, deploy: 100 };
+const stageDurations = { plan: 3000, code: 5000, review: 4000, deploy: 3000 };
+
+function processTask(task) {
+  if (task.done) return;
+  
+  const nextStage = getNextStage(task.stage);
+  if (!nextStage) {
+    // Task complete
+    task.done = true;
+    task.progress = 100;
+    updateTaskCard(task);
+    card = document.getElementById(`task-${task.id}`);
+    if (card) {
+      card.style.opacity = '0.5';
+      card.style.borderColor = 'var(--success)';
+      addLog('success', `✅ Task #${task.id} completed successfully`);
+      // Remove completed tasks after delay
+      setTimeout(() => {
+        const el = document.getElementById(`task-${task.id}`);
+        if (el) el.remove();
+        activeTasks = activeTasks.filter(t => t.id !== task.id);
+        updateStats();
+      }, 2000 / speed);
+    }
+    return;
+  }
+  
+  task.stage = nextStage;
+  task.speed = 0;
+  const agent = stageToAgent[task.stage];
+  assignAgent(task, agent);
+  addLog(agent, `🔄 Task #${task.id} → ${task.stage.toUpperCase()}`);
+  updateTaskCard(task);
+  updateStats();
+}
+
+function getNextStage(current) {
+  const order = ['plan', 'code', 'review', 'deploy'];
+  const idx = order.indexOf(current);
+  return idx < order.length - 1 ? order[idx + 1] : null;
+}
+
+// ===== Main simulation loop =====
+let lastTick = Date.now();
+let taskTick = 0;
+
+function simulationLoop() {
+  const now = Date.now();
+  const delta = now - lastTick;
+  lastTick = now;
+  
+  const adjustedDelta = delta * speed;
+  
+  // Process tasks
+  taskTick += adjustedDelta;
+  if (taskTick > 100) {
+    taskTick = 0;
+    
+    // Progress active tasks
+    activeTasks.forEach(task => {
+      if (task.done) return;
+      
+      task.speed += adjustedDelta;
+      const stageDuration = stageDurations[task.stage] / speed;
+      task.progress = Math.min(100, Math.round((task.speed / stageDuration) * 100));
+      
+      // Cycle agent thoughts
+      if (task.agent && task.thoughtQueue.length > 0 && Math.random() < 0.3) {
+        const thought = task.thoughtQueue.shift();
+        cycleAgentThoughts(task.agent, thought);
+      }
+      
+      updateTaskCard(task);
+      
+      // Check stage completion
+      if (task.speed >= stageDuration) {
+        processTask(task);
+      }
+    });
+    
+    // Create new tasks periodically
+    if (activeTasks.length < 8 && Math.random() < 0.4 * speed) {
+      addRandomTask();
+    }
+  }
+  
+  requestAnimationFrame(simulationLoop);
+}
+simulationLoop();
+
+// ===== Touch support =====
+document.addEventListener('touchstart', function() {}, { passive: true });
+
+// ===== Auto-start with some tasks =====
+setTimeout(() => {
+  addRandomTask();
+  setTimeout(() => addRandomTask(), 500);
+  setTimeout(() => addRandomTask(), 1000);
+}, 500);
+</script>
+</body>
+</html>
